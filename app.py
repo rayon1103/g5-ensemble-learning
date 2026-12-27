@@ -6,8 +6,8 @@ from formulaire import MALADIES, NOMS
 from jeux import brut, creer_variables, decouper
 
 ICI = Path(__file__).parent
-ENCRE, BLEU, ORANGE, GRIS = "#10263B", "#2A5CA8", "#C04A18", "#6B7F8E"
-COUL = alt.Scale(domain=["Bagging", "Boosting", "Stacking"], range=[GRIS, ORANGE, BLEU])
+MARINE, TEAL, TURQUOISE, BLEU = "#052544", "#17838E", "#46B8BD", "#8DB0D0"   # palette de l’affiche PREDIVA
+COUL = alt.Scale(domain=["Bagging", "Boosting", "Stacking"], range=[BLEU, TEAL, MARINE])
 fr = lambda x, n=3: f"{x:.{n}f}".replace(".", ",")
 st.set_page_config(page_title="G5 · Prédiction de maladies", page_icon="🩺", layout="wide")
 st.markdown("<style>.block-container{padding-top:4.5rem;max-width:1180px} h1{letter-spacing:-.02em}</style>", unsafe_allow_html=True)
@@ -31,10 +31,27 @@ def proba(cle, X):
 
 def champs(info): return {k: v for g in info["groupes"].values() for k, v in g.items()}
 
+@st.cache_data
+def exemple(cle):
+    """Patient de test prérempli : malade, bien prédit, dossier complet, probabilité proche de 85 %."""
+    info = next(i for i in MALADIES.values() if i["cle"] == cle); T, y, _ = patients(cle)
+    veut = info["col_malade"] or 0; p = proba(cle, T); meilleur = None
+    for i in np.where((y == veut) & (p.argmax(axis=1) == veut))[0]:
+        val = {}
+        for k, c in champs(info).items():
+            v = T.iloc[i][k]
+            if pd.isna(v): v = None
+            elif c["type"] == "num": v = float(v) if c["min"] <= v <= c["max"] else None   # 0 impossible = inconnu
+            else: v = next((l for l, x in c["opts"].items() if x == v), None)
+            val[f"{cle}_{k}"] = v
+        note = (sum(v is None for v in val.values()), abs(p[i, veut] - .85))
+        if meilleur is None or note < meilleur[0]: meilleur = (note, val)
+    return meilleur[1]
+
 def effacer(info):
     cle = info["cle"]
     for k in champs(info): st.session_state[f"{cle}_{k}"] = None
-    st.session_state.pop(f"saisie_{cle}", None); st.session_state.pop(f"ligne_{cle}", None)
+    st.session_state[f"saisie_{cle}"] = {}; st.session_state.pop(f"ligne_{cle}", None)
 
 @st.cache_data(show_spinner="Calcul de l’explication…")
 def expliquer(cle, ligne, col):
@@ -73,8 +90,8 @@ def prediction():
     st.title("Prédiction")
     fam = st.segmented_control("Famille de maladies", list(MALADIES), default="Cœur", required=True) or "Cœur"
     info = MALADIES[fam]; cle = info["cle"]; col = info["col_malade"]
-    st.caption("Saisissez les valeurs du patient, puis cliquez sur « Prédire ». Laissez vide ce que vous ne connaissez pas.")
-    g, r = st.columns([3, 2], gap="large"); ligne = {}; memo = st.session_state.get(f"saisie_{cle}", {})
+    st.caption("Un exemple est déjà rempli : cliquez sur « Prédire », ou modifiez les valeurs avant. Laissez vide ce que vous ne connaissez pas.")
+    g, r = st.columns([3, 2], gap="large"); ligne = {}; memo = st.session_state.setdefault(f"saisie_{cle}", exemple(cle))
     with g, st.form(f"form_{cle}", border=False, enter_to_submit=False):
         for nom, ch in info["groupes"].items():
             with st.expander(nom, expanded=not nom.startswith("Biopsie")):
@@ -117,7 +134,7 @@ def prediction():
         D = pd.DataFrame({"Variable": [lab[k] for k in v.index], "Effet": v.values * 100, "Sens": np.where(v.values > 0, "Augmente", "Diminue")})
         st.altair_chart(alt.Chart(D).mark_bar(height=16).encode(
             x=alt.X("Effet:Q", title="Effet en points de probabilité"), y=alt.Y("Variable:N", sort=None, title=None, axis=alt.Axis(labelLimit=230)),
-            color=alt.Color("Sens:N", scale=alt.Scale(domain=["Augmente", "Diminue"], range=[ORANGE, BLEU]), legend=alt.Legend(orient="top", title=None)),
+            color=alt.Color("Sens:N", scale=alt.Scale(domain=["Augmente", "Diminue"], range=[MARINE, TURQUOISE]), legend=alt.Legend(orient="top", title=None)),
             tooltip=["Variable", alt.Tooltip("Effet:Q", format="+.1f")]).properties(height=290), width="stretch")
         st.caption(f"Valeurs SHAP : chaque barre montre combien la variable pousse {quoi} vers le haut ou vers le bas.")
         s = scores()[cle]
@@ -138,12 +155,12 @@ def comparaison():
     ordre = list(D.sort_values("score", ascending=False)["Modèle"])
     base = alt.Chart(D).encode(y=alt.Y("Modèle:N", sort=ordre, title=None, axis=alt.Axis(labelLimit=200)), x=alt.X("score:Q", title=m, scale=alt.Scale(domain=[0, 1.05])))
     st.altair_chart((base.mark_bar().encode(color=alt.Color("Approche:N", scale=COUL, legend=alt.Legend(orient="top", title=None)), tooltip=["Modèle", "Approche", alt.Tooltip("score:Q", format=".3f")])
-                     + base.mark_text(align="left", dx=4, color=ENCRE).encode(text=alt.Text("score:Q", format=".3f"))).properties(height=460), width="stretch")
+                     + base.mark_text(align="left", dx=4, color=MARINE).encode(text=alt.Text("score:Q", format=".3f"))).properties(height=460), width="stretch")
     st.subheader("Tous les scores"); t = R.pivot(index="modele", columns="dataset", values=met[m])[list(NOMS)]
     H = t.reset_index().melt("modele", var_name="Dataset", value_name="score")
     h = alt.Chart(H).encode(x=alt.X("Dataset:N", sort=list(NOMS), title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y("modele:N", title=None, sort=list(t.mean(axis=1).sort_values(ascending=False).index), axis=alt.Axis(labelLimit=200)))
-    st.altair_chart((h.mark_rect().encode(color=alt.Color("score:Q", scale=alt.Scale(range=["#EEF1F4", BLEU], domain=[.35, 1]), title=m), tooltip=["modele", "Dataset", alt.Tooltip("score:Q", format=".3f")])
-                     + h.mark_text(fontSize=11).encode(text=alt.Text("score:Q", format=".2f"), color=alt.condition("datum.score > 0.8", alt.value("white"), alt.value(ENCRE)))).properties(height=440), width="stretch")
+    st.altair_chart((h.mark_rect().encode(color=alt.Color("score:Q", scale=alt.Scale(range=["#E3F1F2", MARINE], domain=[.35, 1]), title=m), tooltip=["modele", "Dataset", alt.Tooltip("score:Q", format=".3f")])
+                     + h.mark_text(fontSize=11).encode(text=alt.Text("score:Q", format=".2f"), color=alt.condition("datum.score > 0.7", alt.value("white"), alt.value(MARINE)))).properties(height=440), width="stretch")
     st.caption("Scores du notebook G5, sur un découpage 80/20. F1 : classe positive (binaire) ou pondéré (D15, D16).")
 
 def methode():
