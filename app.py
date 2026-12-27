@@ -1,14 +1,12 @@
 """PREDIVA, site de démonstration du projet G5. Lancer : streamlit run app.py"""
-import base64, json
+import base64
 from pathlib import Path
 import altair as alt, joblib, numpy as np, pandas as pd, shap, streamlit as st
-from formulaire import MALADIES, NOMS
+from formulaire import MALADIES
 from jeux import brut, creer_variables, decouper
 
 ICI = Path(__file__).parent
-MARINE, TEAL, TURQUOISE, BLEU = "#052544", "#17838E", "#46B8BD", "#8DB0D0"   # palette de l’affiche PREDIVA
-COUL = alt.Scale(domain=["Bagging", "Boosting", "Stacking"], range=[BLEU, TEAL, MARINE])
-fr = lambda x, n=3: f"{x:.{n}f}".replace(".", ",")
+MARINE, TURQUOISE = "#052544", "#46B8BD"   # palette de l’affiche PREDIVA
 THEME = {"base": "light", "primaryColor": "#106D75", "backgroundColor": "#FFFFFF", "secondaryBackgroundColor": "#EDF3F4",
          "textColor": MARINE, "linkColor": "#106D75"}
 if any(st.get_option(f"theme.{k}") != v for k, v in THEME.items()):   # couleurs fixées ici : aucun dossier .streamlit nécessaire
@@ -41,10 +39,6 @@ st.markdown("""<style>
 
 @st.cache_resource
 def modele(cle): return joblib.load(ICI / "modeles" / f"{cle}.joblib")
-@st.cache_data
-def scores(): return json.loads((ICI / "modeles" / "scores.json").read_text(encoding="utf-8"))
-@st.cache_data
-def resultats(): return pd.read_csv(ICI / "data" / "resultats.csv")
 @st.cache_data
 def patients(cle):
     """Patients du jeu de test, jamais vus à l'entraînement."""
@@ -102,6 +96,13 @@ DETAILS = {"Cœur": "Douleur, tension, cholestérol, ECG et test d’effort.",
            "Diabète": "Glucose, insuline, IMC, âge et antécédents.",
            "Reins": "Sang, urine et antécédents.",
            "Peau": "Examen de la peau et biopsie, pour distinguer six maladies."}
+
+# Résultats sur les patients de test, dits simplement
+FIABILITE = {"D2": "Sur 28 malades testés, PREDIVA en a repéré 19. Il peut donc passer à côté d’une maladie.",
+             "D6": "PREDIVA répond souvent « Malade » : lors des tests, il l’a dit à tort pour 25 patients sains sur 33.",
+             "D9": "Sur 54 diabétiques testées, PREDIVA en a repéré 34. Il a appris uniquement sur des femmes de 21 ans et plus.",
+             "D12": "PREDIVA ne s’est pas trompé sur les 80 patients testés, mais ils viennent tous de la même source.",
+             "D16": "PREDIVA ne s’est pas trompé sur les 74 patients testés. Il suppose qu’une de ces six maladies est présente."}
 
 def ouvrir(fam): st.session_state["fam"] = fam
 
@@ -166,7 +167,7 @@ def prediction():
             verdict("Maladie la plus probable", info["classes"][cible], p[cible], f"{p[cible]*100:.0f} % de probabilité", MARINE)
             if suite: st.caption("Ensuite : " + ", ".join(f"{info['classes'][i]} ({p[i]*100:.0f} %)" for i in suite))
             quoi = f"la probabilité de « {info['classes'][cible]} »"
-        if vides: st.caption(f"{vides} champ(s) inconnu(s), remplacé(s) par la médiane ou la valeur la plus fréquente.")
+        if vides: st.caption(f"{vides} champ(s) inconnu(s), remplacé(s) par une valeur courante.")
         st.subheader("Ce qui a pesé")
         v = expliquer(cle, ligne, cible); v = v.reindex(v.abs().sort_values(ascending=False).index)[:7]
         lab = {k: c["label"] for k, c in champs(info).items()}
@@ -175,56 +176,10 @@ def prediction():
             x=alt.X("Effet:Q", title="Effet en points de probabilité"), y=alt.Y("Variable:N", sort=None, title=None, axis=alt.Axis(labelLimit=230)),
             color=alt.Color("Sens:N", scale=alt.Scale(domain=["Augmente", "Diminue"], range=[MARINE, TURQUOISE]), legend=alt.Legend(orient="top", title=None)),
             tooltip=["Variable", alt.Tooltip("Effet:Q", format="+.1f")]).properties(height=290), width="stretch")
-        st.caption(f"Valeurs SHAP : chaque barre montre combien la variable pousse {quoi} vers le haut ou vers le bas.")
-        s = scores()[cle]
-        st.markdown(f"**Fiabilité.** {s['modele']} : F1 = {fr(s['f1'])}, AUC = {fr(s['auc'])}, sur seulement {s['n_test']} patients de test.")
-        if cle == "D2": st.caption("Dans ce fichier, la classe 1 signifie « pas de maladie » : ce F1 porte donc sur les patients sains. Le modèle repère 68 % des malades (19 sur 28).")
-        if cle == "D6": st.caption("71 % des patients de ce dataset sont malades : le modèle a tendance à prédire « malade ».")
-        if cle == "D9": st.caption("Le modèle manque environ 37 % des diabétiques. Données : femmes Pima de 21 ans et plus.")
-        if cle == "D12": st.caption("Score parfait sur un seul hôpital : il ne garantit pas le même résultat ailleurs.")
-
-def comparaison():
-    st.title("Comparaison des 15 modèles")
-    R = resultats(); met = {"F1": "f1", "AUC": "auc", "Accuracy": "accuracy", "Rappel": "recall", "Précision": "precision"}
-    a, b = st.columns(2)
-    ds = a.selectbox("Dataset", ["Moyenne des 16"] + [f"{k} · {v}" for k, v in NOMS.items()]); m = b.selectbox("Métrique", list(met))
-    D = R if ds.startswith("Moy") else R[R.dataset == ds.split(" ")[0]]
-    D = D.groupby(["modele", "approche"], as_index=False)[met[m]].mean().rename(columns={met[m]: "score", "modele": "Modèle", "approche": "Approche"})
-    ordre = list(D.sort_values("score", ascending=False)["Modèle"])
-    base = alt.Chart(D).encode(y=alt.Y("Modèle:N", sort=ordre, title=None, axis=alt.Axis(labelLimit=200)), x=alt.X("score:Q", title=m, scale=alt.Scale(domain=[0, 1.05])))
-    st.altair_chart((base.mark_bar().encode(color=alt.Color("Approche:N", scale=COUL, legend=alt.Legend(orient="top", title=None)), tooltip=["Modèle", "Approche", alt.Tooltip("score:Q", format=".3f")])
-                     + base.mark_text(align="left", dx=4, color=MARINE).encode(text=alt.Text("score:Q", format=".3f"))).properties(height=460), width="stretch")
-    st.subheader("Tous les scores"); t = R.pivot(index="modele", columns="dataset", values=met[m])[list(NOMS)]
-    H = t.reset_index().melt("modele", var_name="Dataset", value_name="score")
-    h = alt.Chart(H).encode(x=alt.X("Dataset:N", sort=list(NOMS), title=None, axis=alt.Axis(labelAngle=0)), y=alt.Y("modele:N", title=None, sort=list(t.mean(axis=1).sort_values(ascending=False).index), axis=alt.Axis(labelLimit=200)))
-    st.altair_chart((h.mark_rect().encode(color=alt.Color("score:Q", scale=alt.Scale(range=["#E3F1F2", MARINE], domain=[.35, 1]), title=m), tooltip=["modele", "Dataset", alt.Tooltip("score:Q", format=".3f")])
-                     + h.mark_text(fontSize=11).encode(text=alt.Text("score:Q", format=".2f"), color=alt.condition("datum.score > 0.7", alt.value("white"), alt.value(MARINE)))).properties(height=440), width="stretch")
-    st.caption("Scores du notebook G5, sur un découpage 80/20. F1 : classe positive (binaire) ou pondéré (D15, D16).")
-    st.subheader("Les 5 modèles utilisés dans ce site"); s = scores()
-    st.table(pd.DataFrame([{"Maladie": v["titre"], "Modèle": s[v["cle"]]["modele"], "F1": fr(s[v["cle"]]["f1"]), "AUC": fr(s[v["cle"]]["auc"]),
-              "Patients de test": s[v["cle"]]["n_test"], "Données": v["source"]} for v in MALADIES.values()]).set_index("Maladie"))
-    st.caption("Pour le cœur, le F1 porte sur la classe « pas de maladie » (codage du fichier) ; sur les malades, il vaut 0,792.")
-
-def methode():
-    st.title("Méthode")
-    st.markdown("""
-**Article de référence.** Mahajan et al. (2024), *Health and Technology* 14, 597–613 ([DOI](https://doi.org/10.1007/s12553-024-00835-w)).
-
-| Phase CRISP-DM | Ce que nous avons fait |
-|---|---|
-| Business Understanding | Un objectif métier et un objectif data science par dataset |
-| Data Understanding | Types, valeurs manquantes, doublons, équilibre des classes |
-| Data Preparation | Doublons, identifiants et variables futures retirés ; imputation, écrêtage et normalisation appris sur le train seul |
-| Modeling | 6 bagging, 6 boosting, 3 stacking, réglés par GridSearchCV (5 plis) |
-| Evaluation | 6 métriques, RPI, test de Friedman, puis SHAP, LIME et permutation |
-| Deployment | Ce site : 5 modèles, un par famille de maladies |
-
-**Limites.** Un seul découpage 80/20, de petits jeux de test et des données publiques anciennes. Les modèles n’ont pas été validés sur des patients d’un autre hôpital.
-""")
-    st.caption("Les valeurs saisies ne sont pas enregistrées par l’application.")
+        st.caption(f"Chaque barre montre combien la valeur fait monter ou baisser {quoi}.")
+        st.markdown(f"**À savoir.** {FIABILITE[cle]}")
 
 P_PRED = st.Page(prediction, title="Prédiction", url_path="prediction")
-st.navigation([st.Page(accueil, title="Accueil", default=True), P_PRED, st.Page(comparaison, title="Comparaison", url_path="comparaison"),
-               st.Page(methode, title="Méthode", url_path="methode")], position="top").run()
+st.navigation([st.Page(accueil, title="Accueil", default=True), P_PRED], position="top").run()
 st.html('<div class="pied"><p>Projet du groupe G5, ESPRIT 2026-2027.</p>'
-        '<p>Démonstration étudiante : PREDIVA ne pose pas de diagnostic et ne remplace pas un médecin.</p></div>')
+        '<p>Démonstration étudiante : PREDIVA ne pose pas de diagnostic et ne remplace pas un médecin. Les valeurs saisies ne sont pas enregistrées.</p></div>')
