@@ -53,10 +53,10 @@ def proba(cle, X):
 def champs(info): return {k: v for g in info["groupes"].values() for k, v in g.items()}
 
 @st.cache_data
-def exemple(cle):
-    """Patient de test prérempli : malade, bien prédit, dossier complet, probabilité proche de 85 %."""
+def exemple(cle, veut):
+    """Patient de test de la classe voulue : bien prédit, dossier complet, probabilité proche de 85 %."""
     info = next(i for i in MALADIES.values() if i["cle"] == cle); T, y, _ = patients(cle)
-    veut = info["col_malade"] or 0; p = proba(cle, T); meilleur = None
+    p = proba(cle, T); meilleur = None
     for i in np.where((y == veut) & (p.argmax(axis=1) == veut))[0]:
         val = {}
         for k, c in champs(info).items():
@@ -68,6 +68,16 @@ def exemple(cle):
         note = (sum(v is None for v in val.values()), abs(p[i, veut] - .85))
         if meilleur is None or note < meilleur[0]: meilleur = (note, val)
     return meilleur[1]
+
+def choix_exemples(info):
+    """Deux exemples par organe. Pour la peau, le dataset ne contient aucun patient sain : on propose deux maladies."""
+    m = info["col_malade"]
+    return {"Exemple : psoriasis": 0, "Exemple : lichen plan": 2} if m is None else {"Exemple malade": m, "Exemple non malade": 1 - m}
+
+def remplir(info, veut):
+    cle = info["cle"]; val = exemple(cle, veut)
+    for k, v in val.items(): st.session_state[k] = v
+    st.session_state[f"saisie_{cle}"] = val; st.session_state.pop(f"ligne_{cle}", None)
 
 def effacer(info):
     cle = info["cle"]
@@ -129,8 +139,10 @@ def prediction():
     st.session_state["fam"] = st.session_state.get("fam") or "Cœur"
     fam = st.segmented_control("Maladie", list(MALADIES), key="fam", required=True) or "Cœur"
     info = MALADIES[fam]; cle = info["cle"]; col = info["col_malade"]
-    st.caption("Un exemple est déjà rempli. Testez-le tel quel ou tapez vos valeurs ; un champ inconnu peut rester vide.")
-    g, r = st.columns([3, 2], gap="large"); ligne = {}; memo = st.session_state.setdefault(f"saisie_{cle}", exemple(cle))
+    st.caption("Choisissez un exemple ou tapez vos valeurs, puis cliquez sur « Prédire ». Un champ inconnu peut rester vide.")
+    with st.container(horizontal=True):
+        for nom, veut in choix_exemples(info).items(): st.button(nom, key=f"ex_{cle}_{veut}", on_click=remplir, args=(info, veut))
+    g, r = st.columns([3, 2], gap="large"); ligne = {}; memo = st.session_state.setdefault(f"saisie_{cle}", exemple(cle, next(iter(choix_exemples(info).values()))))
     with g, st.form(f"form_{cle}", border=False, enter_to_submit=False):
         for nom, ch in info["groupes"].items():
             with st.expander(nom, expanded=not nom.startswith("Biopsie")):
