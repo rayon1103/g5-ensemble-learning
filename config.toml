@@ -11,3 +11,4 @@ blueTextColor = "#106D75"
 gatherUsageStats = false
 [client]
 toolbarMode = "viewer"
+.streamlit/
