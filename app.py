@@ -31,24 +31,10 @@ def proba(cle, X):
 
 def champs(info): return {k: v for g in info["groupes"].values() for k, v in g.items()}
 
-def charger(info, ligne):
-    for k, c in champs(info).items():
-        v = None if ligne is None or pd.isna(ligne[k]) else ligne[k]
-        if c["type"] == "num": v = float(v) if v is not None and c["min"] <= v <= c["max"] else None   # 0 impossible = inconnu
-        else: v = next((l for l, x in c["opts"].items() if v is not None and x == v), None)
-        st.session_state[f"{info['cle']}_{k}"] = v
-
-def choisir(info, veut):
-    T, y, _ = patients(info["cle"])
-    p = proba(info["cle"], T).argmax(axis=1)
-    idx = np.r_[np.where((y == veut) & (p == veut))[0], np.where((y == veut) & (p != veut))[0]]   # les erreurs du modèle viennent en dernier
-    cpt = f"cpt_{info['cle']}_{veut}"
-    n = st.session_state.get(cpt, 0); st.session_state[cpt] = n + 1
-    charger(info, T.iloc[idx[n % len(idx)]])
-    st.session_state[f"vrai_{info['cle']}"] = info["classes"][veut] if info["col_malade"] is None else ("malade" if veut == info["col_malade"] else "non malade")
-
 def effacer(info):
-    charger(info, None); st.session_state.pop(f"vrai_{info['cle']}", None)
+    cle = info["cle"]
+    for k in champs(info): st.session_state[f"{cle}_{k}"] = None
+    st.session_state.pop(f"saisie_{cle}", None); st.session_state.pop(f"ligne_{cle}", None)
 
 @st.cache_data(show_spinner="Calcul de l’explication…")
 def expliquer(cle, ligne, col):
@@ -87,45 +73,43 @@ def prediction():
     st.title("Prédiction")
     fam = st.segmented_control("Famille de maladies", list(MALADIES), default="Cœur", required=True) or "Cœur"
     info = MALADIES[fam]; cle = info["cle"]; col = info["col_malade"]
-    if f"init_{cle}" not in st.session_state:
-        st.session_state[f"init_{cle}"] = True; choisir(info, col if col is not None else 0)
-    st.caption("Partez d’un vrai patient du jeu de test, puis modifiez ses valeurs.")
-    with st.container(horizontal=True):
-        if col is not None:
-            st.button("Patient malade", on_click=choisir, args=(info, col)); st.button("Patient sain", on_click=choisir, args=(info, 1 - col))
-        else:
-            for i, n in enumerate(info["classes"]): st.button(n, on_click=choisir, args=(info, i), key=f"b{i}")
-        st.button("Tout effacer", on_click=effacer, args=(info,), type="tertiary")
-    g, r = st.columns([3, 2], gap="large"); ligne = {}
-    with g:
+    st.caption("Saisissez les valeurs du patient, puis cliquez sur « Prédire ». Laissez vide ce que vous ne connaissez pas.")
+    g, r = st.columns([3, 2], gap="large"); ligne = {}; memo = st.session_state.get(f"saisie_{cle}", {})
+    with g, st.form(f"form_{cle}", border=False, enter_to_submit=False):
         for nom, ch in info["groupes"].items():
             with st.expander(nom, expanded=not nom.startswith("Biopsie")):
                 cs = st.columns(2)
                 for i, (k, c) in enumerate(ch.items()):
-                    key = f"{cle}_{k}"; st.session_state.setdefault(key, None)
-                    st.session_state[key] = st.session_state[key]
+                    key = f"{cle}_{k}"; st.session_state.setdefault(key, memo.get(key))
                     if c["type"] == "num":
-                        ent = c["pas"] == int(c["pas"])
-                        v = cs[i % 2].number_input(c["label"], float(c["min"]), float(c["max"]), step=float(c["pas"]), format="%.0f" if ent else ("%.2f" if c["pas"] < .1 else "%.1f"),
-                                key=key, help=c["aide"], placeholder="Inconnu")
+                        ent = c["pas"] == int(c["pas"]); f = "%.0f" if ent else ("%.2f" if c["pas"] < .1 else "%.1f")
+                        v = cs[i % 2].number_input(c["label"], float(c["min"]), float(c["max"]), step=float(c["pas"]), format=f, key=key,
+                                help=c["aide"], placeholder=f"{f % c['min']} à {f % c['max']}".replace(".", ","))
                     else:
-                        v = c["opts"].get(cs[i % 2].selectbox(c["label"], list(c["opts"]), key=key, index=None, placeholder="Inconnu"))
+                        v = c["opts"].get(cs[i % 2].selectbox(c["label"], list(c["opts"]), key=key, index=None, placeholder="Choisir"))
                     ligne[k] = np.nan if v is None else v
-    ordre = list(patients(cle)[0].columns); ligne = {k: ligne[k] for k in ordre}
+        with st.container(horizontal=True):
+            envoi = st.form_submit_button("Prédire", type="primary")
+            st.form_submit_button("Tout effacer", on_click=effacer, args=(info,), type="tertiary")
+    if envoi:
+        st.session_state[f"ligne_{cle}"] = {k: ligne[k] for k in patients(cle)[0].columns}
+        st.session_state[f"saisie_{cle}"] = {f"{cle}_{k}": st.session_state[f"{cle}_{k}"] for k in ligne}
+    ligne = st.session_state.get(f"ligne_{cle}")
     with r:
+        if ligne is None:
+            st.info("Le résultat s’affichera ici."); return
         vides = sum(isinstance(v, float) and np.isnan(v) for v in ligne.values())
         if vides > len(ligne) / 2:
             st.warning("Renseignez au moins la moitié des champs pour obtenir une prédiction."); return
         p = proba(cle, pd.DataFrame([ligne]))[0]
         if col is not None:
             pm = p[col]; mal = pm >= .5
-            st.metric(info["titre"], "Maladie probable" if mal else "Maladie peu probable")
+            st.metric(info["titre"], "Malade" if mal else "Sain")
             st.progress(float(pm), text=f"Probabilité estimée de maladie : **{pm*100:.0f} %** (seuil : 50 %)"); cible = col; quoi = "la probabilité de maladie"
         else:
             cible = int(p.argmax()); st.metric("Diagnostic le plus probable", info["classes"][cible])
             for i in np.argsort(-p)[:3]: st.progress(float(p[i]), text=f"{info['classes'][i]} : **{p[i]*100:.0f} %**")
             quoi = f"la probabilité de « {info['classes'][cible]} »"
-        if f"vrai_{cle}" in st.session_state: st.caption(f"Diagnostic réel du patient chargé : **{st.session_state[f'vrai_{cle}']}**")
         if vides: st.caption(f"{vides} champ(s) inconnu(s), remplacé(s) par la médiane ou la valeur la plus fréquente.")
         st.subheader("Pourquoi ce résultat ?")
         v = expliquer(cle, ligne, cible); v = v.reindex(v.abs().sort_values(ascending=False).index)[:7]
