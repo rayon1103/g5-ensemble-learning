@@ -1,0 +1,13 @@
+[theme]
+base = "light"
+primaryColor = "#106D75"
+backgroundColor = "#F8F9FA"
+secondaryBackgroundColor = "#E3EDEF"
+textColor = "#052544"
+linkColor = "#106D75"
+blueBackgroundColor = "#E0F0F2"
+blueTextColor = "#106D75"
+[browser]
+gatherUsageStats = false
+[client]
+toolbarMode = "viewer"
