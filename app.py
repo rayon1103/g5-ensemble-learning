@@ -1,5 +1,5 @@
-"""Site de démonstration du projet G5. Lancer : streamlit run app.py"""
-import json
+"""PREDIVA, site de démonstration du projet G5. Lancer : streamlit run app.py"""
+import base64, json
 from pathlib import Path
 import altair as alt, joblib, numpy as np, pandas as pd, shap, streamlit as st
 from formulaire import MALADIES, NOMS
@@ -9,8 +9,35 @@ ICI = Path(__file__).parent
 MARINE, TEAL, TURQUOISE, BLEU = "#052544", "#17838E", "#46B8BD", "#8DB0D0"   # palette de l’affiche PREDIVA
 COUL = alt.Scale(domain=["Bagging", "Boosting", "Stacking"], range=[BLEU, TEAL, MARINE])
 fr = lambda x, n=3: f"{x:.{n}f}".replace(".", ",")
-st.set_page_config(page_title="G5 · Prédiction de maladies", page_icon="🩺", layout="wide")
-st.markdown("<style>.block-container{padding-top:4.5rem;max-width:1180px} h1{letter-spacing:-.02em}</style>", unsafe_allow_html=True)
+THEME = {"base": "light", "primaryColor": "#106D75", "backgroundColor": "#FFFFFF", "secondaryBackgroundColor": "#EDF3F4",
+         "textColor": MARINE, "linkColor": "#106D75"}
+if any(st.get_option(f"theme.{k}") != v for k, v in THEME.items()):   # couleurs fixées ici : aucun dossier .streamlit nécessaire
+    for k, v in THEME.items(): st._config.set_option(f"theme.{k}", v)
+    st.rerun()
+st.set_page_config(page_title="PREDIVA", page_icon=str(ICI / "logo.png"), layout="wide")
+st.logo(str(ICI / "prediva.png"), size="large")
+LOGO = "data:image/png;base64," + base64.b64encode((ICI / "logo.png").read_bytes()).decode()
+st.markdown("""<style>
+@import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,400..700&display=swap');
+.stApp, [data-testid=stHeader] {background:#fff; color:#052544}
+[data-testid=stHeader] {border-bottom:1px solid #D5E0E3}
+.block-container {padding-top:6rem; padding-bottom:0; max-width:1120px}
+.stApp h1, .stApp h2, .stApp h3, .verdict b, .nom {font-family:'Source Serif 4', Georgia, serif !important; color:#052544 !important; letter-spacing:-.01em}
+.stApp h1 {font-weight:600; font-size:2.9rem; line-height:1.12}
+.stApp h3 {font-weight:600; font-size:1.55rem}
+.stApp p, .stApp label, .stApp li, .stApp td, .stApp th {color:#052544}
+[data-testid=stCaptionContainer] {opacity:1} [data-testid=stCaptionContainer] p {color:#4A6274 !important; opacity:1}
+[data-testid^=stBaseButton-primary] {background:#106D75; border-color:#106D75}
+[data-testid^=stBaseButton-primary] p {color:#fff !important}
+.nom {font-size:1.35rem; font-weight:600; line-height:1.2; margin:0}
+.ligne {border-top:1px solid #C9D7DB; margin:0}
+.verdict {padding:1.4rem 1.6rem; color:#fff; border-radius:4px}
+.verdict span {display:block; font-size:1rem; line-height:1.4}
+.verdict b {display:block; color:#fff !important; font-size:3rem; line-height:1.15; font-weight:600}
+.verdict.long b {font-size:2.1rem}
+.jauge {height:6px; background:rgba(255,255,255,.28); margin:.9rem 0 .5rem} .jauge i {display:block; height:6px; background:#fff}
+.pied {background:#052544; margin:5rem calc(50% - 50vw) 0; padding:2.2rem calc(50vw - 50%) 2.4rem} .pied p {color:#D6E4EA; margin:0; line-height:1.6}
+</style>""", unsafe_allow_html=True)
 
 @st.cache_resource
 def modele(cle): return joblib.load(ICI / "modeles" / f"{cle}.joblib")
@@ -70,27 +97,38 @@ def expliquer(cle, ligne, col):
     ex = shap.explainers.Permutation(f, code(T), seed=42)
     return pd.Series(ex(code(x), max_evals=4 * (2 * T.shape[1] + 1), silent=True).values[0], index=T.columns)
 
+DETAILS = {"Cœur": "Douleur, tension, cholestérol, ECG et test d’effort.",
+           "Foie": "Un bilan sanguin : bilirubine, ALAT, ASAT, albumine.",
+           "Diabète": "Glucose, insuline, IMC, âge et antécédents.",
+           "Reins": "Sang, urine et antécédents.",
+           "Peau": "Examen de la peau et biopsie, pour distinguer six maladies."}
+
+def ouvrir(fam): st.session_state["fam"] = fam
+
 def accueil():
-    st.title("Prédire une maladie, et expliquer pourquoi")
-    st.markdown("Nous avons comparé **15 méthodes d’Ensemble Learning** sur **16 datasets médicaux**, après avoir retiré les fuites de données. "
-                "Ce site permet d’essayer un modèle par famille de maladies.")
-    a, b, c, d = st.columns(4)
-    a.metric("Modèles évalués", "240", help="15 variantes × 16 datasets"); b.metric("Familles de maladies", "5")
-    c.metric("Meilleur rang moyen en F1", "CatBoost"); d.metric("Meilleur F1 moyen par approche", "Stacking")
-    st.subheader("Les 5 modèles en démonstration")
-    s = scores()
-    st.dataframe(pd.DataFrame([{"Famille": k, "Maladie": v["titre"], "Modèle": s[v["cle"]]["modele"], "F1": fr(s[v["cle"]]["f1"]),
-                 "AUC": fr(s[v["cle"]]["auc"]), "Patients de test": s[v["cle"]]["n_test"], "Données": v["source"]} for k, v in MALADIES.items()]),
-                 hide_index=True, width="stretch")
-    st.caption("F1 et AUC mesurés sur des patients de test. Pour le cœur, le F1 porte sur la classe « pas de maladie » (codage du fichier) ; sur les malades, il vaut 0,792.")
-    st.page_link(P_PRED, label="Essayer une prédiction", icon=":material/arrow_forward:")
-    st.info("Projet académique (ESPRIT 2026-2027). Ce site n’est pas un dispositif médical et ne remplace pas un médecin.")
+    g, d = st.columns([3, 2], gap="large", vertical_alignment="center")
+    with g:
+        st.title("Le patient est-il à\u00a0risque\u00a0?")
+        st.markdown("Entrez ses résultats d’examens. PREDIVA les compare à des patients déjà diagnostiqués, "
+                    "donne un avis et montre les valeurs qui ont pesé dans la réponse.")
+    d.html(f'<img src="{LOGO}" alt="Logo PREDIVA" style="display:block; width:230px; margin:0 auto">')
+    st.subheader("Choisissez une maladie")
+    for fam, info in MALADIES.items():
+        st.html('<hr class="ligne">')
+        a, b, c = st.columns([2, 5, 1.3], vertical_alignment="center")
+        a.html(f'<p class="nom">{fam}</p>'); b.markdown(f"{DETAILS[fam]} {len(champs(info))} valeurs.")
+        if c.button("Commencer", key=f"go_{fam}", on_click=ouvrir, args=(fam,), width="stretch"): st.switch_page(P_PRED)
+
+def verdict(sujet, mot, part, detail, fond):
+    st.html(f'<div class="verdict{" long" if len(mot) > 10 else ""}" style="background:{fond}"><span>{sujet}</span><b>{mot}</b>'
+            f'<div class="jauge"><i style="width:{part*100:.0f}%"></i></div><span>{detail}</span></div>')
 
 def prediction():
     st.title("Prédiction")
-    fam = st.segmented_control("Famille de maladies", list(MALADIES), default="Cœur", required=True) or "Cœur"
+    st.session_state["fam"] = st.session_state.get("fam") or "Cœur"
+    fam = st.segmented_control("Maladie", list(MALADIES), key="fam", required=True) or "Cœur"
     info = MALADIES[fam]; cle = info["cle"]; col = info["col_malade"]
-    st.caption("Un exemple est déjà rempli : cliquez sur « Prédire », ou modifiez les valeurs avant. Laissez vide ce que vous ne connaissez pas.")
+    st.caption("Un exemple est déjà rempli. Testez-le tel quel ou tapez vos valeurs ; un champ inconnu peut rester vide.")
     g, r = st.columns([3, 2], gap="large"); ligne = {}; memo = st.session_state.setdefault(f"saisie_{cle}", exemple(cle))
     with g, st.form(f"form_{cle}", border=False, enter_to_submit=False):
         for nom, ch in info["groupes"].items():
@@ -114,21 +152,22 @@ def prediction():
     ligne = st.session_state.get(f"ligne_{cle}")
     with r:
         if ligne is None:
-            st.info("Le résultat s’affichera ici."); return
+            st.markdown("Le résultat s’affiche ici après avoir cliqué sur **Prédire**."); return
         vides = sum(isinstance(v, float) and np.isnan(v) for v in ligne.values())
         if vides > len(ligne) / 2:
             st.warning("Renseignez au moins la moitié des champs pour obtenir une prédiction."); return
         p = proba(cle, pd.DataFrame([ligne]))[0]
         if col is not None:
             pm = p[col]; mal = pm >= .5
-            st.metric(info["titre"], "Malade" if mal else "Sain")
-            st.progress(float(pm), text=f"Probabilité estimée de maladie : **{pm*100:.0f} %** (seuil : 50 %)"); cible = col; quoi = "la probabilité de maladie"
+            verdict(info["titre"], "Malade" if mal else "Sain", pm, f"{pm*100:.0f} % de probabilité de maladie", MARINE if mal else "#106D75")
+            cible = col; quoi = "la probabilité de maladie"
         else:
-            cible = int(p.argmax()); st.metric("Diagnostic le plus probable", info["classes"][cible])
-            for i in np.argsort(-p)[:3]: st.progress(float(p[i]), text=f"{info['classes'][i]} : **{p[i]*100:.0f} %**")
+            cible = int(p.argmax()); suite = [i for i in np.argsort(-p)[1:3] if p[i] >= .005]
+            verdict("Maladie la plus probable", info["classes"][cible], p[cible], f"{p[cible]*100:.0f} % de probabilité", MARINE)
+            if suite: st.caption("Ensuite : " + ", ".join(f"{info['classes'][i]} ({p[i]*100:.0f} %)" for i in suite))
             quoi = f"la probabilité de « {info['classes'][cible]} »"
         if vides: st.caption(f"{vides} champ(s) inconnu(s), remplacé(s) par la médiane ou la valeur la plus fréquente.")
-        st.subheader("Pourquoi ce résultat ?")
+        st.subheader("Ce qui a pesé")
         v = expliquer(cle, ligne, cible); v = v.reindex(v.abs().sort_values(ascending=False).index)[:7]
         lab = {k: c["label"] for k, c in champs(info).items()}
         D = pd.DataFrame({"Variable": [lab[k] for k in v.index], "Effet": v.values * 100, "Sens": np.where(v.values > 0, "Augmente", "Diminue")})
@@ -143,7 +182,6 @@ def prediction():
         if cle == "D6": st.caption("71 % des patients de ce dataset sont malades : le modèle a tendance à prédire « malade ».")
         if cle == "D9": st.caption("Le modèle manque environ 37 % des diabétiques. Données : femmes Pima de 21 ans et plus.")
         if cle == "D12": st.caption("Score parfait sur un seul hôpital : il ne garantit pas le même résultat ailleurs.")
-    st.info("Démonstration académique. Ce résultat n’est pas un diagnostic : consultez un médecin.")
 
 def comparaison():
     st.title("Comparaison des 15 modèles")
@@ -162,6 +200,10 @@ def comparaison():
     st.altair_chart((h.mark_rect().encode(color=alt.Color("score:Q", scale=alt.Scale(range=["#E3F1F2", MARINE], domain=[.35, 1]), title=m), tooltip=["modele", "Dataset", alt.Tooltip("score:Q", format=".3f")])
                      + h.mark_text(fontSize=11).encode(text=alt.Text("score:Q", format=".2f"), color=alt.condition("datum.score > 0.7", alt.value("white"), alt.value(MARINE)))).properties(height=440), width="stretch")
     st.caption("Scores du notebook G5, sur un découpage 80/20. F1 : classe positive (binaire) ou pondéré (D15, D16).")
+    st.subheader("Les 5 modèles utilisés dans ce site"); s = scores()
+    st.table(pd.DataFrame([{"Maladie": v["titre"], "Modèle": s[v["cle"]]["modele"], "F1": fr(s[v["cle"]]["f1"]), "AUC": fr(s[v["cle"]]["auc"]),
+              "Patients de test": s[v["cle"]]["n_test"], "Données": v["source"]} for v in MALADIES.values()]).set_index("Maladie"))
+    st.caption("Pour le cœur, le F1 porte sur la classe « pas de maladie » (codage du fichier) ; sur les malades, il vaut 0,792.")
 
 def methode():
     st.title("Méthode")
@@ -181,7 +223,8 @@ def methode():
 """)
     st.caption("Les valeurs saisies ne sont pas enregistrées par l’application.")
 
-P_PRED = st.Page(prediction, title="Prédiction", icon=":material/stethoscope:", url_path="prediction")
-st.navigation([st.Page(accueil, title="Accueil", icon=":material/home:", default=True), P_PRED,
-               st.Page(comparaison, title="Comparaison", icon=":material/bar_chart:", url_path="comparaison"),
-               st.Page(methode, title="Méthode", icon=":material/menu_book:", url_path="methode")], position="top").run()
+P_PRED = st.Page(prediction, title="Prédiction", url_path="prediction")
+st.navigation([st.Page(accueil, title="Accueil", default=True), P_PRED, st.Page(comparaison, title="Comparaison", url_path="comparaison"),
+               st.Page(methode, title="Méthode", url_path="methode")], position="top").run()
+st.html('<div class="pied"><p>Projet du groupe G5, ESPRIT 2026-2027.</p>'
+        '<p>Démonstration étudiante : PREDIVA ne pose pas de diagnostic et ne remplace pas un médecin.</p></div>')
