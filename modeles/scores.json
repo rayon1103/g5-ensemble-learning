@@ -1,0 +1,47 @@
+{
+ "D2": {
+  "modele": "Classical Stacking",
+  "accuracy": 0.8360655737704918,
+  "f1": 0.8648648648648649,
+  "recall": 0.9696969696969697,
+  "auc": 0.8993506493506493,
+  "n_train": 241,
+  "n_test": 61
+ },
+ "D6": {
+  "modele": "CatBoost",
+  "accuracy": 0.7631578947368421,
+  "f1": 0.8540540540540541,
+  "recall": 0.9753086419753086,
+  "auc": 0.8110736999625889,
+  "n_train": 456,
+  "n_test": 114
+ },
+ "D9": {
+  "modele": "CatBoost",
+  "accuracy": 0.7662337662337663,
+  "f1": 0.6538461538461539,
+  "recall": 0.6296296296296297,
+  "auc": 0.8262962962962962,
+  "n_train": 614,
+  "n_test": 154
+ },
+ "D12": {
+  "modele": "Extra Trees",
+  "accuracy": 1.0,
+  "f1": 1.0,
+  "recall": 1.0,
+  "auc": 1.0,
+  "n_train": 320,
+  "n_test": 80
+ },
+ "D16": {
+  "modele": "Extra Trees",
+  "accuracy": 1.0,
+  "f1": 1.0,
+  "recall": 1.0,
+  "auc": 0.9987126743679163,
+  "n_train": 292,
+  "n_test": 74
+ }
+}

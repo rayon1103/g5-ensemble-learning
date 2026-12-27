@@ -1,0 +1,9 @@
+[theme]
+primaryColor = "#2A5CA8"
+backgroundColor = "#F9FAF7"
+secondaryBackgroundColor = "#E9EDE7"
+textColor = "#10263B"
+[browser]
+gatherUsageStats = false
+[client]
+toolbarMode = "viewer"
